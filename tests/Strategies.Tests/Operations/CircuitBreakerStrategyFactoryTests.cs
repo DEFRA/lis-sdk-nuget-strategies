@@ -13,6 +13,7 @@ using Defra.Livestock.Sdk.Strategies.Context;
 using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Operations;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Policies;
 using Defra.Livestock.Sdk.Strategies.Tests.TestFramework.Services;
 using Microsoft.Extensions.Logging;
@@ -97,6 +98,118 @@ public sealed class CircuitBreakerStrategyFactoryTests : IDisposable
         Should.Throw<ArgumentNullException>(() => factory.WithDefaultOnBreak(null!));
         Should.Throw<ArgumentNullException>(() => factory.WithDefaultOnReset(null!));
         Should.Throw<ArgumentNullException>(() => factory.WithDefaultOnHalfOpen(null!));
+    }
+
+    [Fact]
+    public void WithDefaultOptions_WhenAllOptionsAreProvided_AppliesValuesAndReturnsFactory()
+    {
+        // Arrange
+        var factory = new CircuitBreakerStrategyFactory<TestService>(serviceProvider);
+
+        var options = new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000,
+            ConsecutiveFailureThreshold = 4,
+            FailureRatio = 0.3,
+            SamplingDurationMs = 20_000,
+            MinimumThroughput = 8,
+        };
+
+        // Act
+        var result = factory.WithDefaultOptions(options);
+        var strategy = (CircuitBreakerStrategy<TestService>)factory.BuildCircuitBreakerStrategy();
+
+        // Assert
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        result.ShouldBe(factory);
+
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("DurationOfBreakMs", flags)?.GetValue(strategy)
+            .ShouldBe(5_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("ConsecutiveFailureThreshold", flags)
+            ?.GetValue(strategy).ShouldBe(4);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("FailureRatio", flags)?.GetValue(strategy)
+            .ShouldBe(0.3);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("SamplingDurationMs", flags)?.GetValue(strategy)
+            .ShouldBe(20_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("MinimumThroughput", flags)?.GetValue(strategy)
+            .ShouldBe(8);
+    }
+
+    [Fact]
+    public void WithDefaultOptions_WhenOptionalValuesAreNotProvided_LeavesExistingDefaultsUnchanged()
+    {
+        // Arrange
+        var factory = new CircuitBreakerStrategyFactory<TestService>(serviceProvider)
+            .WithDefaultConsecutiveFailureThreshold(3)
+            .WithDefaultFailureRatio(0.5)
+            .WithDefaultSamplingDuration(30_000)
+            .WithDefaultMinimumThroughput(10);
+
+        var options = new CircuitBreakerOptions { DurationOfBreakMs = 5_000 };
+
+        // Act
+        var result = factory.WithDefaultOptions(options);
+        var strategy = (CircuitBreakerStrategy<TestService>)factory.BuildCircuitBreakerStrategy();
+
+        // Assert
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        result.ShouldBe(factory);
+
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("DurationOfBreakMs", flags)?.GetValue(strategy)
+            .ShouldBe(5_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("ConsecutiveFailureThreshold", flags)
+            ?.GetValue(strategy).ShouldBe(3);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("FailureRatio", flags)?.GetValue(strategy)
+            .ShouldBe(0.5);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("SamplingDurationMs", flags)?.GetValue(strategy)
+            .ShouldBe(30_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("MinimumThroughput", flags)?.GetValue(strategy)
+            .ShouldBe(10);
+    }
+
+    [Fact]
+    public void WithDefaultOptions_WhenOptionsAreNullOrInvalid_Throws()
+    {
+        // Arrange
+        var factory = new CircuitBreakerStrategyFactory<TestService>(serviceProvider);
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => factory.WithDefaultOptions(null!));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => factory.WithDefaultOptions(new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000, FailureRatio = 1.1, SamplingDurationMs = 30_000, MinimumThroughput = 2,
+        }));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => factory.WithDefaultOptions(new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000, MinimumThroughput = 1,
+        }));
+    }
+
+    [Fact]
+    public async Task WithDefaultOptions_WhenStrategyOverridesFactoryThreshold_UsesStrategyThreshold()
+    {
+        // Arrange
+        var factory = new CircuitBreakerStrategyFactory<TestService>(serviceProvider)
+            .WithDefaultLogger(logger)
+            .WithDefaultCircuitKey("options-factory-threshold")
+            .WithDefaultHandledException<TimeoutException>()
+            .WithDefaultOptions(new CircuitBreakerOptions
+            {
+                DurationOfBreakMs = 60_000, ConsecutiveFailureThreshold = 3,
+            });
+
+        var strategy = factory.BuildCircuitBreakerStrategy()
+            .WithConsecutiveFailureThreshold(1)
+            .WithCancellationToken(CancellationToken.None)
+            .WithAction(_ => throw new TimeoutException("configured failure"));
+
+        // Act & Assert
+        await Should.ThrowAsync<TimeoutException>(strategy.Execute);
+        await Should.ThrowAsync<CircuitBreakerOpenException>(strategy.Execute);
     }
 
     [Fact]

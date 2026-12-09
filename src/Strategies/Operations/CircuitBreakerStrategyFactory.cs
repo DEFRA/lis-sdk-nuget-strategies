@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using Defra.Livestock.Sdk.Strategies.Operations.Base;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Policies;
 using Microsoft.Extensions.DependencyInjection;
 using Polly.Registry;
@@ -64,6 +65,29 @@ public sealed class CircuitBreakerStrategyFactory<TService>
         ArgumentNullException.ThrowIfNull(policy);
 
         DefaultPolicies.Add(policy);
+
+        return GetParentFactory();
+    }
+
+    public ICircuitBreakerStrategyFactory<TService> WithDefaultOptions(CircuitBreakerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        WithDefaultDurationOfBreak(options.DurationOfBreakMs)
+            .When(
+                options.ConsecutiveFailureThreshold is > 0,
+                s => s.WithDefaultConsecutiveFailureThreshold(
+                    options.ConsecutiveFailureThreshold!.Value))
+            .When(
+                options.FailureRatio is > 0,
+                s => s.WithDefaultFailureRatio(
+                    options.FailureRatio!.Value))
+            .When(
+                options.SamplingDurationMs is > 0,
+                s => s.WithDefaultSamplingDuration(options.SamplingDurationMs!.Value))
+            .When(
+                options.MinimumThroughput is > 0,
+                s => s.WithDefaultMinimumThroughput(options.MinimumThroughput!.Value));
 
         return GetParentFactory();
     }

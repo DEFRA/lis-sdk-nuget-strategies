@@ -18,6 +18,7 @@ using Defra.Livestock.Sdk.Strategies.Exceptions;
 using Defra.Livestock.Sdk.Strategies.Exceptions.Base;
 using Defra.Livestock.Sdk.Strategies.Operations.Constants;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker;
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Policies;
 using Defra.Livestock.Sdk.Strategies.Tests.TestFramework.Services;
 using Defra.Livestock.Sdk.Strategies.Validation;
@@ -54,6 +55,7 @@ public sealed class CircuitBreakerStrategyTests : IDisposable
     {
         // Arrange
         var strategy = CreateStrategy();
+
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
 
         // Assert
@@ -71,6 +73,7 @@ public sealed class CircuitBreakerStrategyTests : IDisposable
     {
         // Arrange
         var strategy = new CircuitBreakerStrategy<TestService>(pipelineRegistry);
+
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
 
         // Act
@@ -91,6 +94,7 @@ public sealed class CircuitBreakerStrategyTests : IDisposable
         // Arrange
         var strategy = new CircuitBreakerStrategy<TestService>(pipelineRegistry)
             .WithActionDescription("Custom Action Description");
+
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
 
         // Act
@@ -126,6 +130,7 @@ public sealed class CircuitBreakerStrategyTests : IDisposable
         // Arrange
         var strategy = CreateStrategy();
         var policy = Substitute.For<ICircuitBreakerPolicy>();
+
         policy.When(p => p.Execute(strategy)).Do(_ => { strategy.WithConsecutiveFailureThreshold(7); });
 
         // Act
@@ -136,6 +141,108 @@ public sealed class CircuitBreakerStrategyTests : IDisposable
         typeof(CircuitBreakerStrategy<TestService>).GetProperty("ConsecutiveFailureThreshold", flags)
             ?.GetValue(strategy)
             .ShouldBe(7);
+    }
+
+    [Fact]
+    public void WithOptions_WhenAllOptionsAreProvided_AppliesValuesAndReturnsStrategy()
+    {
+        // Arrange
+        var strategy = CreateStrategy();
+
+        var options = new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000,
+            ConsecutiveFailureThreshold = 4,
+            FailureRatio = 0.3,
+            SamplingDurationMs = 20_000,
+            MinimumThroughput = 8,
+        };
+
+        // Act
+        var result = strategy.WithOptions(options);
+
+        // Assert
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        result.ShouldBe(strategy);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("DurationOfBreakMs", flags)?.GetValue(strategy)
+            .ShouldBe(5_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("ConsecutiveFailureThreshold", flags)
+            ?.GetValue(strategy).ShouldBe(4);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("FailureRatio", flags)?.GetValue(strategy)
+            .ShouldBe(0.3);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("SamplingDurationMs", flags)?.GetValue(strategy)
+            .ShouldBe(20_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("MinimumThroughput", flags)?.GetValue(strategy)
+            .ShouldBe(8);
+    }
+
+    [Fact]
+    public void WithOptions_WhenOptionalValuesAreNotProvided_LeavesExistingValuesUnchanged()
+    {
+        // Arrange
+        var strategy = CreateStrategy()
+            .WithDurationOfBreak(10_000)
+            .WithConsecutiveFailureThreshold(3)
+            .WithFailureRatio(0.5)
+            .WithSamplingDuration(30_000)
+            .WithMinimumThroughput(10);
+
+        var options = new CircuitBreakerOptions { DurationOfBreakMs = 5_000 };
+
+        // Act
+        var result = strategy.WithOptions(options);
+
+        // Assert
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        result.ShouldBe(strategy);
+
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("DurationOfBreakMs", flags)?.GetValue(strategy)
+            .ShouldBe(5_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("ConsecutiveFailureThreshold", flags)
+            ?.GetValue(strategy).ShouldBe(3);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("FailureRatio", flags)?.GetValue(strategy)
+            .ShouldBe(0.5);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("SamplingDurationMs", flags)?.GetValue(strategy)
+            .ShouldBe(30_000);
+        typeof(CircuitBreakerStrategy<TestService>).GetProperty("MinimumThroughput", flags)?.GetValue(strategy)
+            .ShouldBe(10);
+    }
+
+    [Fact]
+    public void WithOptions_WhenOptionsAreNullOrInvalid_Throws()
+    {
+        // Arrange
+        var strategy = CreateStrategy();
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => strategy.WithOptions(null!));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => strategy.WithOptions(new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000, FailureRatio = 1.1, SamplingDurationMs = 30_000, MinimumThroughput = 2,
+        }));
+
+        Should.Throw<ArgumentOutOfRangeException>(() => strategy.WithOptions(new CircuitBreakerOptions
+        {
+            DurationOfBreakMs = 5_000, MinimumThroughput = 1,
+        }));
+    }
+
+    [Fact]
+    public async Task WithOptions_WhenConsecutiveThresholdIsReached_OpensCircuit()
+    {
+        // Arrange
+        var strategy = CreateStrategy()
+            .WithCircuitKey("options-consecutive-threshold")
+            .WithOptions(new CircuitBreakerOptions { DurationOfBreakMs = 60_000, ConsecutiveFailureThreshold = 1, })
+            .WithHandledException<TimeoutException>()
+            .WithAction(_ => throw new TimeoutException("configured failure"));
+
+        // Act & Assert
+        await Should.ThrowAsync<TimeoutException>(strategy.Execute);
+        await Should.ThrowAsync<CircuitBreakerOpenException>(strategy.Execute);
     }
 
     [Fact]

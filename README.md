@@ -377,6 +377,28 @@ public class MovementReader(
 
 The example assumes both factories were registered with defaults, as in [Registration](#registration).
 
+### `CircuitBreakerOptions`
+
+`CircuitBreakerOptions` is a convenience options type from the strategies abstractions package. Use it when you want to pass several circuit settings together, rather than calling each fluent setter individually. It is optional; the individual `With...` methods remain available for settings that are specific to a strategy or factory.
+
+```csharp
+using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.Options;
+
+var circuitOptions = new CircuitBreakerOptions
+{
+    DurationOfBreakMs = 15_000,
+    ConsecutiveFailureThreshold = 5,
+};
+
+// Set options on one strategy.
+strategy.WithOptions(circuitOptions);
+
+// Or set defaults for strategies built by a factory.
+factory.WithDefaultOptions(circuitOptions);
+```
+
+Both methods always apply `DurationOfBreakMs`. The threshold and ratio properties are optional: a positive value is applied, while an unset, zero or negative value leaves the corresponding existing setting unchanged. This lets the options object configure only part of a circuit; combine it with individual setters when needed. A configured failure ratio still requires both a minimum throughput and a sampling duration before execution.
+
 ### Thresholds
 
 A circuit key, an action and at least one threshold are required. A failure ratio also needs a minimum throughput and a sampling duration. Durations are in milliseconds.
