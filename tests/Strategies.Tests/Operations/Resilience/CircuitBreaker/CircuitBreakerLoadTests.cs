@@ -10,7 +10,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Defra.Livestock.Sdk.Strategies.Operations.Resilience.CircuitBreaker.State;
-using Shouldly;
 using Xunit;
 
 public class CircuitBreakerLoadTests
